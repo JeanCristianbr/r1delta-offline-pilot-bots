@@ -34,9 +34,10 @@ const OB_TITAN_CHECK_INTERVAL  = 0.45
 const OB_MAX_ENGAGE_DIST_PILOT = 1850.0
 const OB_MAX_ENGAGE_DIST_TITAN = 2750.0
 
-const OB_PILOT_RUN_SPEED       = 300.0
-const OB_PILOT_STIM_SPEED      = 365.0
-const OB_PILOT_COMBAT_SPEED    = 270.0
+const OB_PILOT_RUN_SPEED       = 315.0
+const OB_PILOT_STIM_SPEED      = 385.0
+const OB_PILOT_WALLRUN_SPEED   = 430.0
+const OB_PILOT_COMBAT_SPEED    = 285.0
 const OB_TITAN_RUN_SPEED       = 230.0
 const OB_TITAN_COMBAT_SPEED    = 200.0
 
@@ -701,6 +702,12 @@ function OfflineBots_TryThrowGrenade( bot, myEye, targetPos )
 	if ( !IsValid( offhand ) )
 		return false
 
+	// Only throw standard frag/EMP grenades (avoids PlantStickyEntity error on proximity mines/satchels)
+	local offCls = ""
+	try { offCls = offhand.GetClassname() } catch ( eCls ) { return false }
+	if ( offCls != "mp_weapon_frag_grenade" && offCls != "mp_weapon_grenade_emp" )
+		return false
+
 	local delta = targetPos - myEye
 	local dist = sqrt( delta.x * delta.x + delta.y * delta.y + delta.z * delta.z )
 	if ( dist < 260.0 || dist > 980.0 )
@@ -1185,6 +1192,13 @@ function OfflineBots_PilotThink( bot )
 	local pendingDoubleJumpTime = 0.0
 	local lastJumpTime = 0.0
 
+	// Pilot Wallrun state (signature Titanfall mobility!)
+	local wallrunUntil = 0.0
+	local wallrunSide = 0.0 // +1 = wall on left, -1 = wall on right
+	local wallrunDir = Vector( 1.0, 0.0, 0.0 )
+	local nextWallrunTime = startNow + RandomFloat( 2.0, 5.0 )
+	local wallHitStreak = 0
+
 	local waypointPos = null
 	local recentNodes = []
 	local waypointExpireTime = 0.0
@@ -1343,24 +1357,45 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// E. Anti-stuck check (every 1.35s)
+		// E. Anti-stuck check (every 1.1s) - prevents wall rubbing!
 		// -----------------------------------------------------------------
-		if ( now - lastPosCheckTime >= 1.35 )
+		if ( now - lastPosCheckTime >= 1.1 )
 		{
 			local movedDist = Distance( myOrigin, lastCheckedPos )
 			lastCheckedPos = myOrigin
 			lastPosCheckTime = now
 
-			if ( movedDist < 48.0 )
+			if ( movedDist < 65.0 )
 			{
+				// Cancel any bad wallrun/waypoint and pick an open direction immediately
+				wallrunUntil = 0.0
+				wallHitStreak = 0
 				waypointPos = null
-				avoidSteerDeg = ( RandomInt( 2 ) == 0 ) ? 70.0 : -70.0
-				avoidUntil = now + 0.65
 
-				if ( !isTitan && onGround && now - lastJumpTime > 0.6 )
+				local probeOrigin = myOrigin + Vector( 0.0, 0.0, 44.0 )
+				local bestOpenDir = OfflineBots_Rotate2D( desiredDir, 135.0 )
+				local bestOpenFrac = -1.0
+				local testAngles = [ 90.0, -90.0, 135.0, -135.0, 180.0 ]
+				foreach ( ang in testAngles )
+				{
+					local d = OfflineBots_Rotate2D( desiredDir, ang )
+					local frac = TraceLineSimple( probeOrigin, probeOrigin + d * 180.0, bot )
+					if ( frac > bestOpenFrac )
+					{
+						bestOpenFrac = frac
+						bestOpenDir = d
+					}
+				}
+
+				waypointPos = myOrigin + bestOpenDir * 320.0
+				waypointExpireTime = now + 2.0
+				avoidSteerDeg = 0.0
+				avoidUntil = 0.0
+
+				if ( !isTitan && onGround && now - lastJumpTime > 0.5 )
 				{
 					local v = bot.GetVelocity()
-					bot.SetVelocity( Vector( v.x, v.y, OB_PILOT_JUMP_Z ) )
+					bot.SetVelocity( Vector( bestOpenDir.x * OB_PILOT_RUN_SPEED, bestOpenDir.y * OB_PILOT_RUN_SPEED, OB_PILOT_JUMP_Z ) )
 					lastJumpTime = now
 				}
 			}
@@ -1609,85 +1644,166 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// G. Throttled 3-Tier Parkour, Double-Jump & Wall-Kick Sensing (0.12s)
+		// G. Throttled 3-Tier Parkour, Wallrun Detection & Wall Avoidance (0.12s)
 		// -----------------------------------------------------------------
+		local isWallrunning = ( !isTitan && now < wallrunUntil )
+		local wantWallJump = false
+
 		if ( now >= nextObstacleTime )
 		{
 			nextObstacleTime = now + OB_OBSTACLE_INTERVAL
 
-			local probeDist = isTitan ? 95.0 : 72.0
-			local lowStart = myOrigin + Vector( 0.0, 0.0, 28.0 )
-			local lowFrac = TraceLineSimple( lowStart, lowStart + desiredDir * probeDist, bot )
+			local probeDist = isTitan ? 95.0 : 76.0
+			local midStart = myOrigin + Vector( 0.0, 0.0, 56.0 )
 
-			if ( lowFrac < 0.95 )
+			// 1. Active Wallrun maintenance or exit Wall-Jump
+			if ( isWallrunning )
 			{
-				local midStart = myOrigin + Vector( 0.0, 0.0, 66.0 )
-				local midFrac = TraceLineSimple( midStart, midStart + desiredDir * ( probeDist + 16.0 ), bot )
+				local sideVec = Vector( -wallrunDir.y * wallrunSide, wallrunDir.x * wallrunSide, 0.0 )
+				local sideFrac = TraceLineSimple( midStart, midStart + sideVec * 58.0, bot )
+				local fwdFrac = TraceLineSimple( midStart, midStart + wallrunDir * 85.0, bot )
 
-				if ( !isTitan && midFrac >= 0.90 && onGround && now - lastJumpTime > 0.45 )
+				if ( sideFrac >= 0.95 || fwdFrac < 0.75 )
 				{
-					wantJump = true
+					// Wall ended or obstacle ahead: launch off with a real Wall-Jump!
+					wallrunUntil = 0.0
+					isWallrunning = false
+					wantWallJump = true
+					nextWallrunTime = now + RandomFloat( 1.6, 3.2 )
 				}
-				else if ( !isTitan && midFrac < 0.90 )
+			}
+			// 2. Opportunistic Pilot Wallrun start (signature Titanfall movement!)
+			else if ( !isTitan && !targetVisible && now >= nextWallrunTime )
+			{
+				local fwdClear = TraceLineSimple( midStart, midStart + desiredDir * 165.0, bot )
+				if ( fwdClear >= 0.90 )
 				{
-					local highStart = myOrigin + Vector( 0.0, 0.0, 140.0 )
-					local highFrac = TraceLineSimple( highStart, highStart + desiredDir * ( probeDist + 24.0 ), bot )
+					local leftVec = Vector( -desiredDir.y, desiredDir.x, 0.0 )
+					local rightVec = Vector( desiredDir.y, -desiredDir.x, 0.0 )
+					local leftWall = TraceLineSimple( midStart, midStart + leftVec * 48.0, bot )
+					local rightWall = TraceLineSimple( midStart, midStart + rightVec * 48.0, bot )
 
-					if ( highFrac >= 0.90 && onGround && now - lastJumpTime > 0.75 )
+					if ( leftWall < 0.90 || rightWall < 0.90 )
+					{
+						wallrunSide = ( leftWall <= rightWall ) ? 1.0 : -1.0
+						wallrunDir = desiredDir
+						wallrunUntil = now + RandomFloat( 1.0, 2.0 )
+						isWallrunning = true
+						nextWallrunTime = now + RandomFloat( 3.0, 5.5 )
+						if ( onGround )
+							wantJump = true
+					}
+				}
+			}
+
+			// 3. Forward obstacle / rooftop / wall avoidance
+			if ( !isWallrunning )
+			{
+				local lowStart = myOrigin + Vector( 0.0, 0.0, 28.0 )
+				local lowFrac = TraceLineSimple( lowStart, lowStart + desiredDir * probeDist, bot )
+
+				if ( lowFrac < 0.95 )
+				{
+					local midFrac = TraceLineSimple( midStart, midStart + desiredDir * ( probeDist + 16.0 ), bot )
+
+					if ( !isTitan && midFrac >= 0.90 && onGround && now - lastJumpTime > 0.45 )
 					{
 						wantJump = true
-						pendingDoubleJumpTime = now + 0.25
+						wallHitStreak = 0
 					}
-					else
+					else if ( !isTitan && midFrac < 0.90 )
+					{
+						local highStart = myOrigin + Vector( 0.0, 0.0, 140.0 )
+						local highFrac = TraceLineSimple( highStart, highStart + desiredDir * ( probeDist + 24.0 ), bot )
+
+						if ( highFrac >= 0.90 && onGround && now - lastJumpTime > 0.75 )
+						{
+							wantJump = true
+							pendingDoubleJumpTime = now + 0.25
+							wallHitStreak = 0
+						}
+						else
+						{
+							wallHitStreak++
+							local leftDir = OfflineBots_Rotate2D( desiredDir, 52.0 )
+							local rightDir = OfflineBots_Rotate2D( desiredDir, -52.0 )
+							local leftFrac = TraceLineSimple( midStart, midStart + leftDir * 125.0, bot )
+							local rightFrac = TraceLineSimple( midStart, midStart + rightDir * 125.0, bot )
+
+							if ( leftFrac > rightFrac + 0.1 )
+								avoidSteerDeg = 58.0
+							else if ( rightFrac > leftFrac + 0.1 )
+								avoidSteerDeg = -58.0
+							else
+								avoidSteerDeg = ( RandomInt( 2 ) == 0 ) ? 85.0 : -85.0
+
+							avoidUntil = now + 0.65
+							if ( wallHitStreak >= 2 || ( leftFrac < 0.5 && rightFrac < 0.5 ) )
+							{
+								waypointPos = null
+								wallHitStreak = 0
+							}
+						}
+					}
+					else if ( isTitan )
 					{
 						local leftDir = OfflineBots_Rotate2D( desiredDir, 48.0 )
 						local rightDir = OfflineBots_Rotate2D( desiredDir, -48.0 )
-						local leftFrac = TraceLineSimple( midStart, midStart + leftDir * 115.0, bot )
-						local rightFrac = TraceLineSimple( midStart, midStart + rightDir * 115.0, bot )
-
-						if ( leftFrac > rightFrac + 0.1 )
-							avoidSteerDeg = 55.0
-						else if ( rightFrac > leftFrac + 0.1 )
-							avoidSteerDeg = -55.0
-						else
-							avoidSteerDeg = ( RandomInt( 2 ) == 0 ) ? 75.0 : -75.0
-
-						avoidUntil = now + 0.55
-						if ( leftFrac < 0.45 && rightFrac < 0.45 )
+						local leftFrac = TraceLineSimple( midStart, midStart + leftDir * 140.0, bot )
+						local rightFrac = TraceLineSimple( midStart, midStart + rightDir * 140.0, bot )
+						avoidSteerDeg = ( leftFrac >= rightFrac ) ? 55.0 : -55.0
+						avoidUntil = now + 0.65
+						if ( leftFrac < 0.4 && rightFrac < 0.4 )
 							waypointPos = null
 					}
 				}
-				else if ( isTitan )
+				else
 				{
-					local leftDir = OfflineBots_Rotate2D( desiredDir, 48.0 )
-					local rightDir = OfflineBots_Rotate2D( desiredDir, -48.0 )
-					local leftFrac = TraceLineSimple( midStart, midStart + leftDir * 140.0, bot )
-					local rightFrac = TraceLineSimple( midStart, midStart + rightDir * 140.0, bot )
-					avoidSteerDeg = ( leftFrac >= rightFrac ) ? 55.0 : -55.0
-					avoidUntil = now + 0.65
-					if ( leftFrac < 0.4 && rightFrac < 0.4 )
-						waypointPos = null
+					wallHitStreak = 0
 				}
 			}
 		}
 
 		// -----------------------------------------------------------------
-		// H. Every-Frame Smooth Separation, Velocity, Dash & Aim (60Hz)
+		// H. Every-Frame Smooth Separation, Wallrun, Velocity, Dash & Aim (60Hz)
 		// -----------------------------------------------------------------
 		local sep = OfflineBots_ComputeSeparation( bot, myOrigin, isTitan )
-		local finalDir = OfflineBots_Normalize2D( Vector( desiredDir.x + sep.x * 1.15, desiredDir.y + sep.y * 1.15, 0.0 ) )
+		local activeDir = isWallrunning ? wallrunDir : desiredDir
+		local activeSpeed = isWallrunning ? OB_PILOT_WALLRUN_SPEED : desiredSpeed
+		local finalDir = OfflineBots_Normalize2D( Vector( activeDir.x + sep.x * 1.15, activeDir.y + sep.y * 1.15, 0.0 ) )
 
 		local curVel = bot.GetVelocity()
-		local targetVx = finalDir.x * desiredSpeed
-		local targetVy = finalDir.y * desiredSpeed
+		local targetVx = finalDir.x * activeSpeed
+		local targetVy = finalDir.y * activeSpeed
 
-		local accelRate = onGround ? OB_GROUND_ACCEL : OB_AIR_ACCEL
+		local accelRate = ( onGround || isWallrunning ) ? OB_GROUND_ACCEL : OB_AIR_ACCEL
 		local blend = OfflineBots_Clamp( accelRate * dt, 0.0, 1.0 )
 		local newVx = curVel.x + ( targetVx - curVel.x ) * blend
 		local newVy = curVel.y + ( targetVy - curVel.y ) * blend
 		local newVz = curVel.z
 
-		if ( wantTitanDash && isTitan && onGround )
+		if ( wantWallJump && !isTitan )
+		{
+			// Launch away from the wall with forward momentum!
+			local awayWall = Vector( wallrunDir.y * wallrunSide, -wallrunDir.x * wallrunSide, 0.0 )
+			local launchDir = OfflineBots_Normalize2D( wallrunDir * 0.85 + awayWall * 0.55 )
+			newVx = launchDir.x * OB_PILOT_WALLRUN_SPEED
+			newVy = launchDir.y * OB_PILOT_WALLRUN_SPEED
+			newVz = OB_PILOT_JUMP_Z + 15.0
+			lastJumpTime = now
+		}
+		else if ( isWallrunning )
+		{
+			// Keep Pilot elevated and gliding smoothly along the wall (anti-gravity wallrun!)
+			local intoWall = Vector( -wallrunDir.y * wallrunSide, wallrunDir.x * wallrunSide, 0.0 )
+			newVx = wallrunDir.x * OB_PILOT_WALLRUN_SPEED + intoWall.x * 45.0
+			newVy = wallrunDir.y * OB_PILOT_WALLRUN_SPEED + intoWall.y * 45.0
+			newVz = wantJump ? 220.0 : 16.0
+			local wrAng = wallrunDir.GetAngles()
+			targetYaw = wrAng.y
+			targetPitch = 0.0
+		}
+		else if ( wantTitanDash && isTitan && onGround )
 		{
 			newVx = finalDir.x * 640.0
 			newVy = finalDir.y * 640.0

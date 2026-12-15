@@ -2,7 +2,7 @@
 {
     addonSteamAppID        228200
     addontitle             "Offline Pilot Bots (6v6)"
-    addonversion           4.0
+    addonversion           4.1
     addonauthor            "Jean Cristian"
     addonDescription       "Adiciona 11 bots (AI_Pilot_01 a AI_Pilot_11) no lobby e no dropship intro, com respawn seguro, movimentacao 60Hz, parkour/telhados, habilidades (Stim, Cloak, Granadas, Anti-Tita SMR), Titan Dash, ejecao de Tita doomed e corrida para o Evac Ship (R1Delta v5.1.2)."
 }
