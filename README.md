@@ -15,7 +15,7 @@ Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** cr
 
 ### Features
 - **100% Server-Side (`autorun/sv_*.nut`)**: Never touches Client/UI scripts — zero risk of `Internal Client/UI script error` or breaking the main menu **PLAY** button.
-- **Private Match Lobby Presence**: Automatically fills solo Private Match lobbies with `AI_Pilot_01`–`AI_Pilot_11` (5 allies + 6 enemies) and auto-rebalances if you switch teams (IMC ↔ Militia).
+- **Private Match Lobby Presence**: Automatically fills solo Private Match lobbies with `Corpsenia_AI_01`–`Corpsenia_AI_11` (5 allies + 6 enemies) and auto-rebalances if you switch teams (IMC ↔ Militia).
 - **Real Dropship Intro + Fixed Respawns**: Spawns early in Prematch so bots ride the intro dropship with you; on every respawn after death, relocates bots via native `FindSpawnPoint()` + enemy-distance scoring (fixing stock respawn-on-death-spot).
 - **Pilot Gear, Abilities & Anti-Titan Combat**:
   - Uses **Stim** (speed + heal) and **Cloak** tactically when flanking, low HP, or facing Titans.
@@ -26,7 +26,7 @@ Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** cr
   - Smooth 60Hz movement countering Source ground friction, air-control, boids separation, rooftop/elevated route preference, 3-tier obstacle vaulting & double-jump, 5-second last-known-position chasing, Hardpoint/enemy roaming, and **Epilogue Evac Ship** runs!
 
 ### Installation
-1. Download `OfflinePilotBots_v4.0.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
+1. Download `OfflinePilotBots_v4.3.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
 2. Place the folder at:
    ```text
    <Titanfall>\r1\addons\OfflinePilotBots\
@@ -69,7 +69,7 @@ Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** cr
 ## Português (Resumo Rápido)
 
 Dois addons leves para **Titanfall 1 / R1Delta v5.1.2** (100% servidor, sem alterar Client/UI):
-- **OfflinePilotBots (v3.2)**: preenche o lobby de Partida Privada com `AI_Pilot_01` a `AI_Pilot_11`, spawna automaticamente os 11 Pilotos ao iniciar a partida, corrige o respawn no lugar da morte, traz movimentação fluida 60Hz com parkour/pulo duplo, mira humana balanceada e chamada de Titãs.
+- **OfflinePilotBots (v4.3)**: preenche o lobby de Partida Privada com `Corpsenia_AI_01` a `Corpsenia_AI_11`, spawna automaticamente os 11 Pilotos no dropship intro, corrige o respawn no lugar da morte, traz movimentação fluida 60Hz com parkour/wallrun, habilidades (Stim, Cloak, Granadas, Anti-Titã SMR), Titan Dash, ejeção de Titã doomed e corrida para o Evac Ship.
 - **PerformanceOptimizer60FPS (v1.0)**: estabiliza em 60 FPS e economiza CPU/GPU (testado na Intel UHD Graphics 620), com limpeza periódica de armas soltas no servidor.
 
 **Instalação:** copie as pastas de `addons/` para `<Titanfall>\r1\addons\`, registre em `r1\addonlist.txt`, copie `cfg/perf_60fps.cfg` para `r1delta\cfg\` e adicione `exec perf_60fps.cfg` no `autoexec_user.cfg`.

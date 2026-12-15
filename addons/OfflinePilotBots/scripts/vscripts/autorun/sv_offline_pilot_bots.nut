@@ -25,7 +25,7 @@
 
 const OB_ALLY_COUNT            = 5
 const OB_ENEMY_COUNT           = 6
-const OB_BOT_PREFIX            = "AI_Pilot_"
+const OB_BOT_PREFIX            = "Corpsenia_AI_"
 
 const OB_SCAN_INTERVAL         = 0.38
 const OB_OBSTACLE_INTERVAL     = 0.12
@@ -2038,7 +2038,7 @@ function OfflineBots_PrivateLobbyThread()
 						ServerCommand( "sv_cheats 1" )
 						wait 0.15
 
-						printl( "[OfflinePilotBots] Populating Private Match lobby with AI_Pilot_01..11." )
+						printl( "[OfflinePilotBots] Populating Private Match lobby with Corpsenia_AI_01..11." )
 
 						for ( local i = existingAllies + 1; i <= OB_ALLY_COUNT; i++ )
 						{
