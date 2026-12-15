@@ -1133,8 +1133,36 @@ function OfflineBots_TryCallOrEmbarkTitan( bot )
 }
 
 //-----------------------------------------------------------------------------
-// Bulletproof Doomed Titan Ejection (NEVER leaves immortal/invulnerable Titans!)
+// Bulletproof Doomed Titan Ejection (clean explosion + zero sideways corpses!)
 //-----------------------------------------------------------------------------
+function OfflineBots_ExplodeLeftoverTitan( leftoverTitan, attacker, inflictor )
+{
+	if ( !IsValid( leftoverTitan ) )
+		return
+
+	// Wait briefly so the newly created npc_titan initializes upright before exploding
+	wait 0.15
+
+	if ( IsValid( leftoverTitan ) && IsAlive( leftoverTitan ) )
+	{
+		try { leftoverTitan.ClearInvulnerable() } catch ( eI ) {}
+		try
+		{
+			local ang = leftoverTitan.GetAngles()
+			leftoverTitan.SetAngles( Vector( 0.0, ang.y, 0.0 ) )
+			leftoverTitan.Die( attacker, inflictor, { scriptType = damageTypes.TitanEjectExplosion, damageSourceId = eDamageSourceId.titan_explosion } )
+		}
+		catch ( eDie ) {}
+	}
+
+	// Ensure no sideways/floating Titan ragdoll remains behind
+	wait 1.8
+	if ( IsValid( leftoverTitan ) )
+	{
+		try { leftoverTitan.Destroy() } catch ( eDes ) {}
+	}
+}
+
 function OfflineBots_SafeTitanEject( bot )
 {
 	if ( !IsValid( bot ) || !IsAlive( bot ) || !bot.IsTitan() )
@@ -1163,11 +1191,9 @@ function OfflineBots_SafeTitanEject( bot )
 		bot.SetOrigin( origin + Vector( 0.0, 0.0, 145.0 ) )
 		bot.SetVelocity( Vector( RandomFloat( -220.0, 220.0 ), RandomFloat( -220.0, 220.0 ), 1050.0 ) )
 
-		if ( IsValid( leftoverTitan ) && IsAlive( leftoverTitan ) )
-		{
-			try { leftoverTitan.ClearInvulnerable() } catch ( eI2 ) {}
-			leftoverTitan.Die( attacker, inflictor, { scriptType = damageTypes.TitanEjectExplosion, damageSourceId = eDamageSourceId.titan_explosion } )
-		}
+		if ( IsValid( leftoverTitan ) )
+			thread OfflineBots_ExplodeLeftoverTitan( leftoverTitan, attacker, inflictor )
+
 		return true
 	}
 	catch ( e )
