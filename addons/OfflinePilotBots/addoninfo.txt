@@ -2,7 +2,7 @@
 {
     addonSteamAppID        228200
     addontitle             "Offline Pilot Bots (6v6)"
-    addonversion           4.7
+    addonversion           5.0
     addonauthor            "Jean Cristian"
-    addonDescription       "Adiciona 11 bots (Corpsenia_AI_01 a Corpsenia_AI_11) no lobby e no dropship intro, com respawn seguro, movimentacao 60Hz, parkour/wallrun, habilidades (Stim, Cloak, Granadas, Anti-Tita SMR), Titan Dash, ejecao de Tita doomed e corrida para o Evac Ship (R1Delta v5.1.2)."
+    addonDescription       "v5.0 Native Movement Engine: adiciona 11 bots (Corpsenia_AI_01 a Corpsenia_AI_11) usando a Movement API v3 nativa do R1Delta v5.1.2 para Wallrun real, Mantle real sem travar em beiradas, pulo duplo e Titan Dash nativos, ejecao de Tita doomed mesmo em rodeio, Stim/Cloak/Granadas/Anti-Tita SMR e Evac Ship."
 }

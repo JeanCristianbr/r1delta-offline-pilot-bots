@@ -6,27 +6,29 @@
 
 Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** created and tested by **Jean Cristian** (`JeanCristianbr`):
 
-1. **Offline Pilot Bots (`v4.0`)** — Full 6v6 offline/private matches with dropship intro, smooth 60Hz Pilot & Titan AI, parkour/rooftops, Stim/Cloak/Grenades/Anti-Titan SMR, Titan Dash, Doomed Titan Eject, Evac Ship runs, lobby roster presence, and proper map respawns.
+1. **Offline Pilot Bots (`v5.0` — Native Movement Engine)** — Full 6v6 offline/private matches using R1Delta v5.1.2's native Movement API v3 for authentic Wallrun, Mantle climbing, Double-Jump, Titan Walk/Dash, Rodeo Doomed Titan Ejection, Stim/Cloak/Grenades/Anti-Titan SMR, dropship intro, lobby roster presence, and proper map respawns.
 2. **Performance Optimizer (`v1.0`)** — 60 FPS stabilizer + CPU/GPU saver tuned for integrated GPUs (tested on Intel UHD Graphics 620) and intense 6v6 bot matches.
 
 ---
 
-## 1. Offline Pilot Bots (6v6) — `v4.0`
+## 1. Offline Pilot Bots (6v6) — `v5.0` (Native Movement Engine)
 
 ### Features
-- **100% Server-Side (`autorun/sv_*.nut`)**: Never touches Client/UI scripts — zero risk of `Internal Client/UI script error` or breaking the main menu **PLAY** button.
+- **100% Pure Server-Side VScript (`autorun/sv_*.nut`)**: No `.exe` installer, no memory-patching DLLs, zero Client/UI edits — zero risk of `Internal Client/UI script error` or breaking the main menu **PLAY** button.
+- **Native Movement API v3 Driver (`corpsenia.bot_driver`)**: Feeds real forward/side/button/sprint/jump inputs directly into Titanfall's native `CGameMovement` (with automatic 60Hz fallback):
+  - **Authentic Native Wallrun & Wall-Jump** (real tilted wallrun animation, wall footsteps, and acrobatic wall-jumps!).
+  - **Clean Native Mantle Climbing**: holds forward while `Move_IsMantling()` so bots climb smoothly onto ledges/roofs and never hang stuck on crates or corners.
+  - **Native Sprint, Jump, Double-Jump, Stairs & Titan Walk/Dash**.
 - **Private Match Lobby Presence**: Automatically fills solo Private Match lobbies with `Corpsenia_AI_01`–`Corpsenia_AI_11` (5 allies + 6 enemies) and auto-rebalances if you switch teams (IMC ↔ Militia).
-- **Real Dropship Intro + Fixed Respawns**: Spawns early in Prematch so bots ride the intro dropship with you; on every respawn after death, relocates bots via native `FindSpawnPoint()` + enemy-distance scoring (fixing stock respawn-on-death-spot).
+- **Real Dropship Intro + Fixed Respawns**: Spawns early in Prematch with visible weapons so bots ride the intro dropship with you; on every respawn after death, relocates bots via native `FindSpawnPoint()` + enemy-distance scoring.
 - **Pilot Gear, Abilities & Anti-Titan Combat**:
-  - Uses **Stim** (speed + heal) and **Cloak** tactically when flanking, low HP, or facing Titans.
-  - Throws **Frag Grenades** at mid-range targets and switches to **Sidewinder SMR** anti-Titan missiles against enemy Titans while keeping a safe distance.
-- **Titan AI — Call-In, Dash & Doomed Eject**:
-  - Calls in Titanfall, embarks automatically, performs evasive **Titan Dashes** in combat, and **ejects from doomed Titans** (including Nuclear Eject!).
-- **Full Map Usage & Parkour (60Hz)**:
-  - Smooth 60Hz movement countering Source ground friction, air-control, boids separation, rooftop/elevated route preference, 3-tier obstacle vaulting & double-jump, 5-second last-known-position chasing, Hardpoint/enemy roaming, and **Epilogue Evac Ship** runs!
+  - Uses **Stim** and **Cloak** tactically, retreats to cover under 48% HP to regenerate, throws **Frag/EMP Grenades**, and switches to **Sidewinder SMR** anti-Titan missiles against enemy Titans at safe distance.
+- **Titan AI — Priority Embark, Native Dash & Rodeo-Safe Doomed Eject**:
+  - Top priority to embark dropped Titans, strict `HULL_TITAN` cross-map routing (never clips inside buildings), native **Titan Dash**, and clean **Doomed Titan Ejection (`SafeTitanEject`)** — even while being rodeoed (launches the rodeoing Pilot sky-high via `ThrowRiderIntoAir()` just like real Titanfall 1, with zero immortal or sideways Titans!).
+- **Epilogue Evac Ship & 5s Enemy Chasing**: Chases last-known enemy positions for 5s, roams Hardpoints/active enemies, and runs to the Evac Ship during Epilogue!
 
 ### Installation
-1. Download `OfflinePilotBots_v4.3.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
+1. Download `OfflinePilotBots_v5.0.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
 2. Place the folder at:
    ```text
    <Titanfall>\r1\addons\OfflinePilotBots\
@@ -69,7 +71,7 @@ Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** cr
 ## Português (Resumo Rápido)
 
 Dois addons leves para **Titanfall 1 / R1Delta v5.1.2** (100% servidor, sem alterar Client/UI):
-- **OfflinePilotBots (v4.3)**: preenche o lobby de Partida Privada com `Corpsenia_AI_01` a `Corpsenia_AI_11`, spawna automaticamente os 11 Pilotos no dropship intro, corrige o respawn no lugar da morte, traz movimentação fluida 60Hz com parkour/wallrun, habilidades (Stim, Cloak, Granadas, Anti-Titã SMR), Titan Dash, ejeção de Titã doomed e corrida para o Evac Ship.
+- **OfflinePilotBots (v5.0)**: usa a **Movement API v3 nativa** do R1Delta v5.1.2 para dar inputs reais de corrida, **Wallrun + Wall-Jump nativos**, escalada real de beiradas (**Mantle** sem nunca travar!), pulo duplo e **Titan Dash** nativos; preenche o lobby 6v6 com `Corpsenia_AI_01`–`11`, desce no dropship intro com armas visíveis, ejeta Titã *doomed* inclusive durante Rodeio (lançando você pro céu igual ao Titanfall 1 real!), usa Stim/Cloak/Granadas/Anti-Titã SMR e corre para o Evac Ship.
 - **PerformanceOptimizer60FPS (v1.0)**: estabiliza em 60 FPS e economiza CPU/GPU (testado na Intel UHD Graphics 620), com limpeza periódica de armas soltas no servidor.
 
 **Instalação:** copie as pastas de `addons/` para `<Titanfall>\r1\addons\`, registre em `r1\addonlist.txt`, copie `cfg/perf_60fps.cfg` para `r1delta\cfg\` e adicione `exec perf_60fps.cfg` no `autoexec_user.cfg`.
