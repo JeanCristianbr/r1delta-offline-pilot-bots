@@ -38,8 +38,8 @@ const OB_PILOT_RUN_SPEED       = 315.0
 const OB_PILOT_STIM_SPEED      = 385.0
 const OB_PILOT_WALLRUN_SPEED   = 430.0
 const OB_PILOT_COMBAT_SPEED    = 285.0
-const OB_TITAN_RUN_SPEED       = 230.0
-const OB_TITAN_COMBAT_SPEED    = 200.0
+const OB_TITAN_RUN_SPEED       = 265.0
+const OB_TITAN_COMBAT_SPEED    = 225.0
 
 const OB_GROUND_ACCEL          = 18.0
 const OB_AIR_ACCEL             = 5.8
@@ -845,13 +845,7 @@ function OfflineBots_PickNextWaypoint( bot, currentPos, eyePos, headingDir, rece
 		neighbors = []
 	}
 
-	// Fallback to HULL_HUMAN graph if Titan hull has no immediate neighbors at this spot
-	if ( neighbors.len() == 0 && isTitan )
-	{
-		hull = HULL_HUMAN
-		try { neighbors = GetNeighborNodes( nearestNode, 20, HULL_HUMAN ) } catch ( e2 ) { neighbors = [] }
-	}
-
+	// Never fall back to HULL_HUMAN for Titans (human nodes are inside buildings/rooftops!)
 	if ( neighbors.len() == 0 )
 		return null
 
@@ -1079,9 +1073,8 @@ function OfflineBots_TryCallOrEmbarkTitan( bot )
 					PilotBecomesTitan( bot, petTitan )
 					petTitan.Kill()
 
-					try { bot.Anim_Stop() } catch ( eA ) {}
-					bot.SetOrigin( titanOrg + Vector( 0.0, 0.0, 6.0 ) )
-					bot.SetAngles( Vector( 0.0, titanAng.y, 0.0 ) )
+					// Never call Anim_Stop() on a Titan player (breaks Titan skeleton -> sideways pose!)
+					bot.SetOrigin( titanOrg + Vector( 0.0, 0.0, 4.0 ) )
 					bot.SnapEyeAngles( Vector( 0.0, titanAng.y, 0.0 ) )
 					bot.SetVelocity( Vector( 0.0, 0.0, 0.0 ) )
 
@@ -1348,15 +1341,10 @@ function OfflineBots_PilotThink( bot )
 		local onGround = bot.IsOnGround()
 
 		// -----------------------------------------------------------------
-		// A. Keep Titans Upright + Doomed Titan Ejection (SafeTitanEject)
+		// A. Doomed Titan Ejection (SafeTitanEject - zero sideways/immortal Titans!)
 		// -----------------------------------------------------------------
 		if ( isTitan )
 		{
-			// Prevent sideways / tilted Titan bug by keeping pitch & roll strictly 0
-			local bodyAng = bot.GetAngles()
-			if ( fabs( bodyAng.x ) > 1.0 || fabs( bodyAng.z ) > 1.0 )
-				bot.SetAngles( Vector( 0.0, curYaw, 0.0 ) )
-
 			local isDoomed = false
 			try { isDoomed = bot.GetDoomedState() } catch ( eD ) { isDoomed = false }
 
@@ -1502,40 +1490,39 @@ function OfflineBots_PilotThink( bot )
 
 				if ( stuckCycles >= 2 )
 				{
-					// Stuck >= 2 seconds (e.g. automantle/ledge hang or Titan wedged on crate):
-					// Cancel pose, force upright, relocate to a nearby open AI node, and regenerate route!
+					// Stuck >= 2 seconds (e.g. Pilot automantle/ledge hang or Titan wedged):
+					// IMPORTANT: Never call Anim_Stop() on Titans and never move Titans to HULL_HUMAN nodes!
 					stuckCycles = 0
-					try { bot.Anim_Stop() } catch ( eA ) {}
-					try { bot.SetAngles( Vector( 0.0, curYaw, 0.0 ) ) } catch ( eAng ) {}
+					if ( !isTitan )
+						try { bot.Anim_Stop() } catch ( eA ) {}
 
 					local hull = isTitan ? HULL_TITAN : HULL_HUMAN
+					local minEscapeDist = isTitan ? 180.0 : 140.0
+					local maxEscapeDist = isTitan ? 560.0 : 420.0
 					local relocated = false
 					try
 					{
 						local nearest = GetNearestNodeToPos( myOrigin )
 						if ( nearest >= 0 )
 						{
-							local nbs = GetNeighborNodes( nearest, 16, hull )
-							if ( nbs.len() == 0 && isTitan )
-							{
-								hull = HULL_HUMAN
-								nbs = GetNeighborNodes( nearest, 16, HULL_HUMAN )
-							}
-
+							local nbs = GetNeighborNodes( nearest, 24, hull )
 							local bestEscape = null
+							local bestDist = 0.0
 							foreach ( nb in nbs )
 							{
+								if ( nb == nearest )
+									continue
 								local nbPos = GetNodePos( nb, hull )
 								local d = Distance( myOrigin, nbPos )
-								if ( d >= 110.0 && d <= 420.0 && !OfflineBots_IsOriginCrowded( nbPos, bot, isTitan ? 160.0 : 80.0 ) )
+								if ( d >= minEscapeDist && d <= maxEscapeDist && !OfflineBots_IsOriginCrowded( nbPos, bot, isTitan ? 180.0 : 80.0 ) )
 								{
-									bestEscape = nbPos
-									break
+									if ( d > bestDist )
+									{
+										bestDist = d
+										bestEscape = nbPos
+									}
 								}
 							}
-
-							if ( bestEscape == null )
-								bestEscape = GetNodePos( nearest, hull )
 
 							if ( bestEscape != null )
 							{
@@ -1547,16 +1534,16 @@ function OfflineBots_PilotThink( bot )
 					}
 					catch ( eRel ) {}
 
-					if ( !relocated )
+					if ( !relocated && !isTitan )
 					{
 						local backDir = OfflineBots_Rotate2D( desiredDir, 180.0 )
 						bot.SetOrigin( myOrigin + backDir * 48.0 + Vector( 0.0, 0.0, 16.0 ) )
-						bot.SetVelocity( Vector( backDir.x * 220.0, backDir.y * 220.0, isTitan ? 0.0 : 220.0 ) )
+						bot.SetVelocity( Vector( backDir.x * 240.0, backDir.y * 240.0, 220.0 ) )
 					}
 
 					// Force fresh cross-map route regeneration
 					macroObjectivePos = OfflineBots_PickMacroObjective( bot, bot.GetOrigin() )
-					nextMacroPickTime = now + RandomFloat( 8.0, 12.0 )
+					nextMacroPickTime = now + RandomFloat( 7.0, 11.0 )
 					recentNodes = []
 				}
 				else
