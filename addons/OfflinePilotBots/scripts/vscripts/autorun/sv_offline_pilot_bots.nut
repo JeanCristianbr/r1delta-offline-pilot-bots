@@ -769,7 +769,7 @@ function OfflineBots_PickMacroObjective( bot, myOrigin )
 			return hp.GetOrigin()
 	}
 
-	// 3. Roam toward an active enemy player on the map (keeps the whole map alive!)
+	// 3. Roam toward an active enemy player on the map (prefer distant ones so bots cross the whole map!)
 	local aliveEnemies = []
 	foreach ( e in GetPlayerArrayOfTeam( enemyTeam ) )
 	{
@@ -777,11 +777,29 @@ function OfflineBots_PickMacroObjective( bot, myOrigin )
 			aliveEnemies.append( e )
 	}
 
-	if ( aliveEnemies.len() > 0 )
+	if ( aliveEnemies.len() > 0 && RandomInt( 100 ) < 75 )
 	{
 		local pick = aliveEnemies[ RandomInt( aliveEnemies.len() ) ]
 		return pick.GetOrigin()
 	}
+
+	// 4. Random distant AI node across the map (prevents rooftop looping!)
+	try
+	{
+		local totalNodes = GetNodeCount()
+		if ( totalNodes > 10 )
+		{
+			local hull = bot.IsTitan() ? HULL_TITAN : HULL_HUMAN
+			for ( local attempt = 0; attempt < 6; attempt++ )
+			{
+				local rn = RandomInt( totalNodes )
+				local rPos = GetNodePos( rn, hull )
+				if ( Distance( myOrigin, rPos ) > 950.0 )
+					return rPos
+			}
+		}
+	}
+	catch ( eN ) {}
 
 	return null
 }
@@ -879,15 +897,16 @@ function OfflineBots_PickNextWaypoint( bot, currentPos, eyePos, headingDir, rece
 		if ( dist2D > 180.0 && dist2D < 850.0 )
 			score += 0.45
 
-		// Pilots like taking elevated routes / rooftops!
-		if ( !isTitan && delta.z > 32.0 && delta.z < 190.0 )
-			score += 0.75
+		// Pilots like taking elevated routes occasionally, without getting trapped on one roof
+		if ( !isTitan && delta.z > 32.0 && delta.z < 180.0 && !OfflineBots_NodeInHistory( n, recentNodes ) )
+			score += 0.35
 
 		if ( targetOrigin != null )
 		{
-			local toGoal = OfflineBots_Normalize2D( targetOrigin - currentPos )
-			local goalDot = dir2D.x * toGoal.x + dir2D.y * toGoal.y
-			score += goalDot * 2.25
+			local curGoalDist = Distance( currentPos, targetOrigin )
+			local nodeGoalDist = Distance( nPos, targetOrigin )
+			local progress = ( curGoalDist - nodeGoalDist ) / 220.0
+			score += OfflineBots_Clamp( progress, -2.5, 3.5 )
 		}
 
 		if ( score > bestScore )
@@ -1192,12 +1211,15 @@ function OfflineBots_PilotThink( bot )
 	local pendingDoubleJumpTime = 0.0
 	local lastJumpTime = 0.0
 
-	// Pilot Wallrun state (signature Titanfall mobility!)
+	// Pilot Wallrun & ledge-unstick state
 	local wallrunUntil = 0.0
 	local wallrunSide = 0.0 // +1 = wall on left, -1 = wall on right
 	local wallrunDir = Vector( 1.0, 0.0, 0.0 )
-	local nextWallrunTime = startNow + RandomFloat( 2.0, 5.0 )
+	local nextWallrunTime = startNow + RandomFloat( 1.2, 3.0 )
 	local wallHitStreak = 0
+	local hangDuration = 0.0
+	local retreatUntil = 0.0
+	local retreatDir = Vector( 1.0, 0.0, 0.0 )
 
 	local waypointPos = null
 	local recentNodes = []
@@ -1241,7 +1263,7 @@ function OfflineBots_PilotThink( bot )
 		local onGround = bot.IsOnGround()
 
 		// -----------------------------------------------------------------
-		// A. Doomed Titan Ejection! (evacuates doomed Titans like real players)
+		// A. Doomed Titan Ejection! (instant=true avoids invulnerable stuck Titan!)
 		// -----------------------------------------------------------------
 		if ( isTitan )
 		{
@@ -1251,17 +1273,20 @@ function OfflineBots_PilotThink( bot )
 			if ( isDoomed )
 			{
 				if ( doomedEjectTime <= 0.0 )
-					doomedEjectTime = now + RandomFloat( 0.55, 1.35 )
+					doomedEjectTime = now + RandomFloat( 0.65, 1.40 )
 				else if ( now >= doomedEjectTime )
 				{
-					doomedEjectTime = now + 10.0
+					doomedEjectTime = now + 8.0
 					try
 					{
 						local soul = bot.GetTitanSoul()
 						if ( IsValid( soul ) && !soul.IsEjecting() && !bot.ContextAction_IsActive() )
-							thread TitanEjectPlayer( bot )
+							thread TitanEjectPlayer( bot, true )
 					}
-					catch ( eEj ) {}
+					catch ( eEj )
+					{
+						try { bot.ClearInvulnerable() } catch ( eInv ) {}
+					}
 				}
 			}
 			else
@@ -1323,16 +1348,30 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// D. Pilot Tactical Abilities (Stim / Cloak)
+		// D. Self-Preservation & Pilot Tactical Abilities (Stim / Cloak)
 		// -----------------------------------------------------------------
+		local hp = bot.GetHealth()
+		local maxHp = bot.GetMaxHealth()
+		local criticalHp = ( !isTitan && maxHp > 0 && hp < maxHp * 0.48 )
+		local lowHp = ( !isTitan && maxHp > 0 && hp < maxHp * 0.78 )
+
+		if ( criticalHp && targetVisible && now >= retreatUntil )
+		{
+			// Prioritize survival: disengage and sprint for cover to regenerate!
+			retreatUntil = now + RandomFloat( 2.2, 3.4 )
+			local away = OfflineBots_Normalize2D( myOrigin - targetAimPos )
+			local side = Vector( -away.y * strafeDir, away.x * strafeDir, 0.0 )
+			retreatDir = OfflineBots_Normalize2D( away * 0.8 + side * 0.5 )
+			waypointPos = myOrigin + retreatDir * 420.0
+			waypointExpireTime = now + 2.5
+		}
+
 		if ( !isTitan && now >= nextAbilityTime )
 		{
-			local hp = bot.GetHealth()
-			local maxHp = bot.GetMaxHealth()
-			local lowHp = ( maxHp > 0 && hp < maxHp * 0.78 )
 			local kit = ( "ob_tacticalKit" in bot.s ) ? bot.s.ob_tacticalKit : "stim"
+			local rushingTitan = ( titanGoalPos != null )
 
-			if ( lowHp || ( targetVisible && ( targetIsTitan || distToTarget < 700.0 ) ) )
+			if ( criticalHp || lowHp || rushingTitan || ( targetVisible && ( targetIsTitan || distToTarget < 700.0 ) ) )
 			{
 				if ( kit == "stim" )
 				{
@@ -1340,7 +1379,7 @@ function OfflineBots_PilotThink( bot )
 					{
 						StimPlayer( bot, 5.5 )
 						stimUntil = now + 5.5
-						nextAbilityTime = now + RandomFloat( 15.0, 22.0 )
+						nextAbilityTime = now + RandomFloat( 14.0, 20.0 )
 					}
 					catch ( eSt ) { nextAbilityTime = now + 15.0 }
 				}
@@ -1349,7 +1388,7 @@ function OfflineBots_PilotThink( bot )
 					try
 					{
 						EnableCloak( bot, 6.5 )
-						nextAbilityTime = now + RandomFloat( 17.0, 25.0 )
+						nextAbilityTime = now + RandomFloat( 16.0, 23.0 )
 					}
 					catch ( eCl ) { nextAbilityTime = now + 15.0 }
 				}
@@ -1402,14 +1441,18 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// F. Tactical Decision: Combat vs Chase vs Map Patrol
+		// F. Tactical Decision: Titan Embark Priority > Survival > Combat > Patrol
 		// -----------------------------------------------------------------
 		local wantJump = false
 		local wantTitanDash = false
 		local turnRateDegPerSec = isTitan ? 185.0 : 320.0
 		local pilotBaseRun = ( now < stimUntil ) ? OB_PILOT_STIM_SPEED : OB_PILOT_RUN_SPEED
 
-		if ( targetVisible )
+		local prioritizeTitanEmbark = ( !isTitan && titanGoalPos != null )
+		local isRetreating = ( !isTitan && now < retreatUntil && !prioritizeTitanEmbark )
+		local engageInCombat = ( targetVisible && !isRetreating && ( !prioritizeTitanEmbark || distToTarget < 380.0 ) )
+
+		if ( engageInCombat )
 		{
 			local targetIsHuman = currentTarget.IsPlayer() && !currentTarget.IsBot()
 
@@ -1584,14 +1627,16 @@ function OfflineBots_PilotThink( bot )
 		{
 			lastTargetEnt = null
 
-			// Update macro map objective (Evac Ship / Hardpoints / Active Enemies)
-			if ( now >= nextMacroPickTime )
+			// Update macro map objective (Evac Ship / Hardpoints / Distant Enemies / Cross-Map Node)
+			if ( macroObjectivePos == null || now >= nextMacroPickTime || Distance( myOrigin, macroObjectivePos ) < 320.0 )
 			{
 				macroObjectivePos = OfflineBots_PickMacroObjective( bot, myOrigin )
-				nextMacroPickTime = now + RandomFloat( 6.0, 11.0 )
+				nextMacroPickTime = now + RandomFloat( 14.0, 22.0 )
 			}
 
 			local macroGoal = titanGoalPos
+			if ( macroGoal == null && isRetreating )
+				macroGoal = myOrigin + retreatDir * 450.0
 			if ( macroGoal == null && lastKnownEnemyPos != null && now < chaseUntil )
 				macroGoal = lastKnownEnemyPos
 			if ( macroGoal == null )
@@ -1599,26 +1644,35 @@ function OfflineBots_PilotThink( bot )
 
 			if ( waypointPos == null || now >= waypointExpireTime || Distance( myOrigin, waypointPos ) < 95.0 )
 			{
-				local nextWp = OfflineBots_PickNextWaypoint( bot, myOrigin, myEye, desiredDir, recentNodes, macroGoal )
-				if ( nextWp != null )
+				// When rushing to embark our own Titan within 650u with clear sight, sprint straight to it!
+				if ( prioritizeTitanEmbark && Distance( myOrigin, titanGoalPos ) < 650.0 && TraceLineSimple( myEye, titanGoalPos + Vector( 0, 0, 72 ), bot ) >= 0.80 )
 				{
-					recentNodes.append( nextWp.nearest )
-					if ( recentNodes.len() > 4 )
-						recentNodes.remove( 0 )
-
-					waypointPos = nextWp.pos
-					waypointExpireTime = now + 5.5
-				}
-				else if ( macroGoal != null )
-				{
-					waypointPos = macroGoal
-					waypointExpireTime = now + 3.0
+					waypointPos = titanGoalPos
+					waypointExpireTime = now + 2.0
 				}
 				else
 				{
-					local randDir = OfflineBots_Rotate2D( desiredDir, RandomFloat( -55.0, 55.0 ) )
-					waypointPos = myOrigin + randDir * 420.0
-					waypointExpireTime = now + 2.5
+					local nextWp = OfflineBots_PickNextWaypoint( bot, myOrigin, myEye, desiredDir, recentNodes, macroGoal )
+					if ( nextWp != null )
+					{
+						recentNodes.append( nextWp.nearest )
+						if ( recentNodes.len() > 14 )
+							recentNodes.remove( 0 )
+
+						waypointPos = nextWp.pos
+						waypointExpireTime = now + 5.5
+					}
+					else if ( macroGoal != null )
+					{
+						waypointPos = macroGoal
+						waypointExpireTime = now + 3.0
+					}
+					else
+					{
+						local randDir = OfflineBots_Rotate2D( desiredDir, RandomFloat( -55.0, 55.0 ) )
+						waypointPos = myOrigin + randDir * 420.0
+						waypointExpireTime = now + 2.5
+					}
 				}
 			}
 
@@ -1672,24 +1726,24 @@ function OfflineBots_PilotThink( bot )
 					nextWallrunTime = now + RandomFloat( 1.6, 3.2 )
 				}
 			}
-			// 2. Opportunistic Pilot Wallrun start (signature Titanfall movement!)
-			else if ( !isTitan && !targetVisible && now >= nextWallrunTime )
+			// 2. Opportunistic Pilot Wallrun start (more frequent along corridors/walls!)
+			else if ( !isTitan && !engageInCombat && now >= nextWallrunTime )
 			{
-				local fwdClear = TraceLineSimple( midStart, midStart + desiredDir * 165.0, bot )
-				if ( fwdClear >= 0.90 )
+				local fwdClear = TraceLineSimple( midStart, midStart + desiredDir * 115.0, bot )
+				if ( fwdClear >= 0.85 )
 				{
 					local leftVec = Vector( -desiredDir.y, desiredDir.x, 0.0 )
 					local rightVec = Vector( desiredDir.y, -desiredDir.x, 0.0 )
-					local leftWall = TraceLineSimple( midStart, midStart + leftVec * 48.0, bot )
-					local rightWall = TraceLineSimple( midStart, midStart + rightVec * 48.0, bot )
+					local leftWall = TraceLineSimple( midStart, midStart + leftVec * 64.0, bot )
+					local rightWall = TraceLineSimple( midStart, midStart + rightVec * 64.0, bot )
 
-					if ( leftWall < 0.90 || rightWall < 0.90 )
+					if ( leftWall < 0.92 || rightWall < 0.92 )
 					{
 						wallrunSide = ( leftWall <= rightWall ) ? 1.0 : -1.0
 						wallrunDir = desiredDir
-						wallrunUntil = now + RandomFloat( 1.0, 2.0 )
+						wallrunUntil = now + RandomFloat( 1.1, 2.2 )
 						isWallrunning = true
-						nextWallrunTime = now + RandomFloat( 3.0, 5.5 )
+						nextWallrunTime = now + RandomFloat( 1.8, 3.5 )
 						if ( onGround )
 							wantJump = true
 					}
@@ -1765,14 +1819,51 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// H. Every-Frame Smooth Separation, Wallrun, Velocity, Dash & Aim (60Hz)
+		// H. Ledge/Wall-Hang Unstick + Every-Frame Smooth Movement (60Hz)
 		// -----------------------------------------------------------------
+		local curVel = bot.GetVelocity()
+
+		// Fix bots getting stuck hanging on ledges/mantle corners!
+		if ( !isTitan )
+		{
+			local isHanging = false
+			try { isHanging = bot.IsWallHanging() } catch ( eH ) {}
+
+			if ( isHanging || ( !onGround && !isWallrunning && fabs( curVel.z ) < 12.0 && fabs( curVel.x ) < 25.0 && fabs( curVel.y ) < 25.0 ) )
+			{
+				hangDuration += dt
+				if ( hangDuration >= 0.35 )
+				{
+					hangDuration = 0.0
+					local topPos = myOrigin + Vector( 0.0, 0.0, 54.0 ) + desiredDir * 32.0
+					if ( TraceLineSimple( myOrigin + Vector( 0.0, 0.0, 54.0 ), topPos, bot ) >= 0.85 )
+					{
+						// Complete the mantle smoothly onto the roof!
+						bot.SetOrigin( topPos )
+						bot.SetVelocity( Vector( desiredDir.x * OB_PILOT_RUN_SPEED, desiredDir.y * OB_PILOT_RUN_SPEED, 80.0 ) )
+					}
+					else
+					{
+						// Push cleanly off the corner instead of hanging forever
+						bot.SetOrigin( myOrigin - desiredDir * 28.0 + Vector( 0.0, 0.0, 8.0 ) )
+						bot.SetVelocity( Vector( -desiredDir.x * 220.0, -desiredDir.y * 220.0, 180.0 ) )
+						waypointPos = null
+					}
+					WaitFrame()
+					continue
+				}
+			}
+			else
+			{
+				hangDuration = 0.0
+			}
+		}
+
 		local sep = OfflineBots_ComputeSeparation( bot, myOrigin, isTitan )
 		local activeDir = isWallrunning ? wallrunDir : desiredDir
 		local activeSpeed = isWallrunning ? OB_PILOT_WALLRUN_SPEED : desiredSpeed
 		local finalDir = OfflineBots_Normalize2D( Vector( activeDir.x + sep.x * 1.15, activeDir.y + sep.y * 1.15, 0.0 ) )
 
-		local curVel = bot.GetVelocity()
 		local targetVx = finalDir.x * activeSpeed
 		local targetVy = finalDir.y * activeSpeed
 
