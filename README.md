@@ -6,26 +6,27 @@
 
 Two lightweight, 100% server-side addons for **Titanfall 1 / R1Delta v5.1.2** created and tested by **Jean Cristian** (`JeanCristianbr`):
 
-1. **Offline Pilot Bots (`v3.2`)** — Full 6v6 offline/private matches with smooth 60Hz Pilot & Titan AI, parkour/double-jumping, lobby roster presence, and proper map respawns.
+1. **Offline Pilot Bots (`v4.0`)** — Full 6v6 offline/private matches with dropship intro, smooth 60Hz Pilot & Titan AI, parkour/rooftops, Stim/Cloak/Grenades/Anti-Titan SMR, Titan Dash, Doomed Titan Eject, Evac Ship runs, lobby roster presence, and proper map respawns.
 2. **Performance Optimizer (`v1.0`)** — 60 FPS stabilizer + CPU/GPU saver tuned for integrated GPUs (tested on Intel UHD Graphics 620) and intense 6v6 bot matches.
 
 ---
 
-## 1. Offline Pilot Bots (6v6) — `v3.2`
+## 1. Offline Pilot Bots (6v6) — `v4.0`
 
 ### Features
 - **100% Server-Side (`autorun/sv_*.nut`)**: Never touches Client/UI scripts — zero risk of `Internal Client/UI script error` or breaking the main menu **PLAY** button.
 - **Private Match Lobby Presence**: Automatically fills solo Private Match lobbies with `AI_Pilot_01`–`AI_Pilot_11` (5 allies + 6 enemies) and auto-rebalances if you switch teams (IMC ↔ Militia).
-- **Automatic Match Spawning**: Auto-spawns all 11 bots as Pilots right after the dropship intro finishes — no manual `F5` needed.
-- **Fixed Bot Respawns**: Stock `_base_gametype.nut` skips `FindSpawnPoint()` for bots (causing them to respawn on their death spot). This addon relocates every bot on respawn using native `FindSpawnPoint()` + enemy-distance scoring.
-- **Smooth 60Hz Movement & Parkour**:
-  - Frame-rate velocity blending counters Source's `CGameMovement::Friction()` (zero stuttering/teleporting).
-  - Air-control steering, soft boids separation (no stacking/clipping), 3-tier obstacle vaulting & double-jump, whisker wall avoidance, and LOS-filtered AI Nodegraph patrolling.
-- **Balanced Human-Like Combat**:
-  - Natural reaction delay, aim sway, short bursts with pauses/reloads, mobility spread penalty (rewards wallrunning/jumping), Titanfall call-in, and Titan embarkation.
+- **Real Dropship Intro + Fixed Respawns**: Spawns early in Prematch so bots ride the intro dropship with you; on every respawn after death, relocates bots via native `FindSpawnPoint()` + enemy-distance scoring (fixing stock respawn-on-death-spot).
+- **Pilot Gear, Abilities & Anti-Titan Combat**:
+  - Uses **Stim** (speed + heal) and **Cloak** tactically when flanking, low HP, or facing Titans.
+  - Throws **Frag Grenades** at mid-range targets and switches to **Sidewinder SMR** anti-Titan missiles against enemy Titans while keeping a safe distance.
+- **Titan AI — Call-In, Dash & Doomed Eject**:
+  - Calls in Titanfall, embarks automatically, performs evasive **Titan Dashes** in combat, and **ejects from doomed Titans** (including Nuclear Eject!).
+- **Full Map Usage & Parkour (60Hz)**:
+  - Smooth 60Hz movement countering Source ground friction, air-control, boids separation, rooftop/elevated route preference, 3-tier obstacle vaulting & double-jump, 5-second last-known-position chasing, Hardpoint/enemy roaming, and **Epilogue Evac Ship** runs!
 
 ### Installation
-1. Download `OfflinePilotBots_v3.2.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
+1. Download `OfflinePilotBots_v4.0.zip` from [Releases](../../releases) (or copy `addons/OfflinePilotBots` from this repo).
 2. Place the folder at:
    ```text
    <Titanfall>\r1\addons\OfflinePilotBots\
