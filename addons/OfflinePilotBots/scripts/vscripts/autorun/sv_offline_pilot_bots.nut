@@ -45,7 +45,7 @@ const OB_GROUND_ACCEL          = 18.0
 const OB_AIR_ACCEL             = 5.8
 const OB_PILOT_JUMP_Z          = 295.0
 const OB_PILOT_DOUBLE_JUMP_Z   = 280.0
-const OB_EMBARK_DIST           = 230.0
+const OB_EMBARK_DIST           = 320.0
 
 const OB_TITAN_FIRST_MIN       = 65.0
 const OB_TITAN_FIRST_MAX       = 125.0
@@ -1123,6 +1123,51 @@ function OfflineBots_TryCallOrEmbarkTitan( bot )
 }
 
 //-----------------------------------------------------------------------------
+// Bulletproof Doomed Titan Ejection (NEVER leaves immortal/invulnerable Titans!)
+//-----------------------------------------------------------------------------
+function OfflineBots_SafeTitanEject( bot )
+{
+	if ( !IsValid( bot ) || !IsAlive( bot ) || !bot.IsTitan() )
+		return false
+
+	try
+	{
+		local origin = bot.GetOrigin()
+		local soul = bot.GetTitanSoul()
+		local attacker = null
+		local inflictor = null
+		if ( IsValid( soul ) && ( "lastAttackInfo" in soul ) )
+		{
+			if ( "attacker" in soul.lastAttackInfo )
+				attacker = soul.lastAttackInfo.attacker
+			if ( "inflictor" in soul.lastAttackInfo )
+				inflictor = soul.lastAttackInfo.inflictor
+		}
+
+		try { EmitSoundAtPosition( origin, "Titan_Eject_PilotLaunch_3P" ) } catch ( eS ) {}
+
+		local leftoverTitan = CreateTitanFromPlayer( bot )
+		TitanBecomesPilot( bot, leftoverTitan )
+
+		try { bot.ClearInvulnerable() } catch ( eI1 ) {}
+		bot.SetOrigin( origin + Vector( 0.0, 0.0, 145.0 ) )
+		bot.SetVelocity( Vector( RandomFloat( -220.0, 220.0 ), RandomFloat( -220.0, 220.0 ), 1050.0 ) )
+
+		if ( IsValid( leftoverTitan ) && IsAlive( leftoverTitan ) )
+		{
+			try { leftoverTitan.ClearInvulnerable() } catch ( eI2 ) {}
+			leftoverTitan.Die( attacker, inflictor, { scriptType = damageTypes.TitanEjectExplosion, damageSourceId = eDamageSourceId.titan_explosion } )
+		}
+		return true
+	}
+	catch ( e )
+	{
+		try { bot.ClearInvulnerable() } catch ( e2 ) {}
+		return false
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Main per-bot AI loop: 60Hz smooth physics/aim + full tactical Pilot/Titan AI
 //-----------------------------------------------------------------------------
 function OfflineBots_PilotThink( bot )
@@ -1266,47 +1311,28 @@ function OfflineBots_PilotThink( bot )
 		local onGround = bot.IsOnGround()
 
 		// -----------------------------------------------------------------
-		// A. Doomed Titan Ejection! (safe when rodeoed, pauses AI during eject)
+		// A. Doomed Titan Ejection! (uses SafeTitanEject: zero immortal Titans!)
 		// -----------------------------------------------------------------
 		if ( isTitan )
 		{
-			local soul = null
-			try { soul = bot.GetTitanSoul() } catch ( eS ) { soul = null }
-
-			if ( IsValid( soul ) && soul.IsEjecting() )
-			{
-				// Never overwrite velocity while native eject sequence is running
-				wait 0.15
-				lastFrameTime = Time()
-				continue
-			}
-
 			local isDoomed = false
 			try { isDoomed = bot.GetDoomedState() } catch ( eD ) { isDoomed = false }
 
-			if ( isDoomed && IsValid( soul ) )
+			if ( isDoomed )
 			{
 				local hasRodeo = false
 				try { hasRodeo = IsValid( GetPlayerRodeoing( bot ) ) } catch ( eR ) { hasRodeo = false }
 
-				// Avoid calling instant TitanEjectPlayer while a Pilot is actively rodeoing
-				// (stock _titan_shared.nut:1220 crashes on null titan when instant=true + rodeo)
 				if ( !hasRodeo )
 				{
 					if ( doomedEjectTime <= 0.0 )
-						doomedEjectTime = now + RandomFloat( 0.65, 1.40 )
+						doomedEjectTime = now + RandomFloat( 0.65, 1.35 )
 					else if ( now >= doomedEjectTime )
 					{
 						doomedEjectTime = now + 8.0
-						try
-						{
-							if ( !soul.IsEjecting() && !bot.ContextAction_IsActive() )
-								thread TitanEjectPlayer( bot, true )
-						}
-						catch ( eEj )
-						{
-							try { bot.ClearInvulnerable() } catch ( eInv ) {}
-						}
+						OfflineBots_SafeTitanEject( bot )
+						WaitFrame()
+						continue
 					}
 				}
 			}
@@ -1665,8 +1691,10 @@ function OfflineBots_PilotThink( bot )
 
 			if ( waypointPos == null || now >= waypointExpireTime || Distance( myOrigin, waypointPos ) < 95.0 )
 			{
-				// When rushing to embark our own Titan within 650u with clear sight, sprint straight to it!
-				if ( prioritizeTitanEmbark && Distance( myOrigin, titanGoalPos ) < 650.0 && TraceLineSimple( myEye, titanGoalPos + Vector( 0, 0, 72 ), bot ) >= 0.80 )
+				// Only sprint straight to our Titan if BOTH waist (z+28) and eye (z+64) paths are clear of crates!
+				if ( prioritizeTitanEmbark && Distance( myOrigin, titanGoalPos ) < 600.0
+					&& TraceLineSimple( myOrigin + Vector( 0, 0, 28 ), titanGoalPos + Vector( 0, 0, 28 ), bot ) >= 0.90
+					&& TraceLineSimple( myEye, titanGoalPos + Vector( 0, 0, 72 ), bot ) >= 0.85 )
 				{
 					waypointPos = titanGoalPos
 					waypointExpireTime = now + 2.0
@@ -1844,32 +1872,42 @@ function OfflineBots_PilotThink( bot )
 		// -----------------------------------------------------------------
 		local curVel = bot.GetVelocity()
 
-		// Fix bots getting stuck hanging on ledges/mantle corners!
+		// Fix bots getting stuck hanging on ledges/crates (automantle / wall-hang lock!)
 		if ( !isTitan )
 		{
 			local isHanging = false
 			try { isHanging = bot.IsWallHanging() } catch ( eH ) {}
 
-			if ( isHanging || ( !onGround && !isWallrunning && fabs( curVel.z ) < 12.0 && fabs( curVel.x ) < 25.0 && fabs( curVel.y ) < 25.0 ) )
+			if ( isHanging || ( !onGround && !isWallrunning && fabs( curVel.z ) < 14.0 && fabs( curVel.x ) < 30.0 && fabs( curVel.y ) < 30.0 ) )
 			{
 				hangDuration += dt
-				if ( hangDuration >= 0.35 )
+				if ( hangDuration >= 0.30 )
 				{
 					hangDuration = 0.0
-					local topPos = myOrigin + Vector( 0.0, 0.0, 54.0 ) + desiredDir * 32.0
-					if ( TraceLineSimple( myOrigin + Vector( 0.0, 0.0, 54.0 ), topPos, bot ) >= 0.85 )
+					try { bot.Anim_Stop() } catch ( eA ) {}
+
+					// Snap cleanly to the nearest open AI ground node (100% escapes crate automantle!)
+					local escaped = false
+					try
 					{
-						// Complete the mantle smoothly onto the roof!
-						bot.SetOrigin( topPos )
-						bot.SetVelocity( Vector( desiredDir.x * OB_PILOT_RUN_SPEED, desiredDir.y * OB_PILOT_RUN_SPEED, 80.0 ) )
+						local safeNode = GetNearestNodeToPos( myOrigin )
+						if ( safeNode >= 0 )
+						{
+							local safePos = GetNodePos( safeNode, HULL_HUMAN )
+							bot.SetOrigin( safePos + Vector( 0.0, 0.0, 12.0 ) )
+							bot.SetVelocity( Vector( 0.0, 0.0, 0.0 ) )
+							escaped = true
+						}
 					}
-					else
+					catch ( eNode ) {}
+
+					if ( !escaped )
 					{
-						// Push cleanly off the corner instead of hanging forever
-						bot.SetOrigin( myOrigin - desiredDir * 28.0 + Vector( 0.0, 0.0, 8.0 ) )
+						bot.SetOrigin( myOrigin - desiredDir * 36.0 + Vector( 0.0, 0.0, 12.0 ) )
 						bot.SetVelocity( Vector( -desiredDir.x * 220.0, -desiredDir.y * 220.0, 180.0 ) )
-						waypointPos = null
 					}
+
+					waypointPos = null
 					WaitFrame()
 					continue
 				}
