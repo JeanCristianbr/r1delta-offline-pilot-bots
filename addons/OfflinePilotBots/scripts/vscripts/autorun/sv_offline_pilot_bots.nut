@@ -845,6 +845,13 @@ function OfflineBots_PickNextWaypoint( bot, currentPos, eyePos, headingDir, rece
 		neighbors = []
 	}
 
+	// Fallback to HULL_HUMAN graph if Titan hull has no immediate neighbors at this spot
+	if ( neighbors.len() == 0 && isTitan )
+	{
+		hull = HULL_HUMAN
+		try { neighbors = GetNeighborNodes( nearestNode, 20, HULL_HUMAN ) } catch ( e2 ) { neighbors = [] }
+	}
+
 	if ( neighbors.len() == 0 )
 		return null
 
@@ -1072,8 +1079,11 @@ function OfflineBots_TryCallOrEmbarkTitan( bot )
 					PilotBecomesTitan( bot, petTitan )
 					petTitan.Kill()
 
-					bot.SetOrigin( titanOrg )
-					bot.SnapEyeAngles( titanAng )
+					try { bot.Anim_Stop() } catch ( eA ) {}
+					bot.SetOrigin( titanOrg + Vector( 0.0, 0.0, 6.0 ) )
+					bot.SetAngles( Vector( 0.0, titanAng.y, 0.0 ) )
+					bot.SnapEyeAngles( Vector( 0.0, titanAng.y, 0.0 ) )
+					bot.SetVelocity( Vector( 0.0, 0.0, 0.0 ) )
 
 					local soul = bot.GetTitanSoul()
 					if ( IsValid( soul ) )
@@ -1277,6 +1287,7 @@ function OfflineBots_PilotThink( bot )
 
 	local lastPosCheckTime = startNow
 	local lastCheckedPos = bot.GetOrigin()
+	local stuckCycles = 0
 
 	local startAng = bot.EyeAngles()
 	local curYaw = startAng.y
@@ -1311,10 +1322,15 @@ function OfflineBots_PilotThink( bot )
 		local onGround = bot.IsOnGround()
 
 		// -----------------------------------------------------------------
-		// A. Doomed Titan Ejection! (uses SafeTitanEject: zero immortal Titans!)
+		// A. Keep Titans Upright + Doomed Titan Ejection (SafeTitanEject)
 		// -----------------------------------------------------------------
 		if ( isTitan )
 		{
+			// Prevent sideways / tilted Titan bug by keeping pitch & roll strictly 0
+			local bodyAng = bot.GetAngles()
+			if ( fabs( bodyAng.x ) > 1.0 || fabs( bodyAng.z ) > 1.0 )
+				bot.SetAngles( Vector( 0.0, curYaw, 0.0 ) )
+
 			local isDoomed = false
 			try { isDoomed = bot.GetDoomedState() } catch ( eD ) { isDoomed = false }
 
@@ -1443,47 +1459,113 @@ function OfflineBots_PilotThink( bot )
 		}
 
 		// -----------------------------------------------------------------
-		// E. Anti-stuck check (every 1.1s) - prevents wall rubbing!
+		// E. Universal Anti-Stuck & Ledge-Hang Escape (every 1.0s, Pilot & Titan)
 		// -----------------------------------------------------------------
-		if ( now - lastPosCheckTime >= 1.1 )
+		if ( now - lastPosCheckTime >= 1.0 )
 		{
 			local movedDist = Distance( myOrigin, lastCheckedPos )
 			lastCheckedPos = myOrigin
 			lastPosCheckTime = now
 
-			if ( movedDist < 65.0 )
+			if ( movedDist < 55.0 )
 			{
-				// Cancel any bad wallrun/waypoint and pick an open direction immediately
+				stuckCycles++
 				wallrunUntil = 0.0
 				wallHitStreak = 0
 				waypointPos = null
 
-				local probeOrigin = myOrigin + Vector( 0.0, 0.0, 44.0 )
-				local bestOpenDir = OfflineBots_Rotate2D( desiredDir, 135.0 )
-				local bestOpenFrac = -1.0
-				local testAngles = [ 90.0, -90.0, 135.0, -135.0, 180.0 ]
-				foreach ( ang in testAngles )
+				if ( stuckCycles >= 2 )
 				{
-					local d = OfflineBots_Rotate2D( desiredDir, ang )
-					local frac = TraceLineSimple( probeOrigin, probeOrigin + d * 180.0, bot )
-					if ( frac > bestOpenFrac )
+					// Stuck >= 2 seconds (e.g. automantle/ledge hang or Titan wedged on crate):
+					// Cancel pose, force upright, relocate to a nearby open AI node, and regenerate route!
+					stuckCycles = 0
+					try { bot.Anim_Stop() } catch ( eA ) {}
+					try { bot.SetAngles( Vector( 0.0, curYaw, 0.0 ) ) } catch ( eAng ) {}
+
+					local hull = isTitan ? HULL_TITAN : HULL_HUMAN
+					local relocated = false
+					try
 					{
-						bestOpenFrac = frac
-						bestOpenDir = d
+						local nearest = GetNearestNodeToPos( myOrigin )
+						if ( nearest >= 0 )
+						{
+							local nbs = GetNeighborNodes( nearest, 16, hull )
+							if ( nbs.len() == 0 && isTitan )
+							{
+								hull = HULL_HUMAN
+								nbs = GetNeighborNodes( nearest, 16, HULL_HUMAN )
+							}
+
+							local bestEscape = null
+							foreach ( nb in nbs )
+							{
+								local nbPos = GetNodePos( nb, hull )
+								local d = Distance( myOrigin, nbPos )
+								if ( d >= 110.0 && d <= 420.0 && !OfflineBots_IsOriginCrowded( nbPos, bot, isTitan ? 160.0 : 80.0 ) )
+								{
+									bestEscape = nbPos
+									break
+								}
+							}
+
+							if ( bestEscape == null )
+								bestEscape = GetNodePos( nearest, hull )
+
+							if ( bestEscape != null )
+							{
+								bot.SetOrigin( bestEscape + Vector( 0.0, 0.0, 14.0 ) )
+								bot.SetVelocity( Vector( 0.0, 0.0, 0.0 ) )
+								relocated = true
+							}
+						}
+					}
+					catch ( eRel ) {}
+
+					if ( !relocated )
+					{
+						local backDir = OfflineBots_Rotate2D( desiredDir, 180.0 )
+						bot.SetOrigin( myOrigin + backDir * 48.0 + Vector( 0.0, 0.0, 16.0 ) )
+						bot.SetVelocity( Vector( backDir.x * 220.0, backDir.y * 220.0, isTitan ? 0.0 : 220.0 ) )
+					}
+
+					// Force fresh cross-map route regeneration
+					macroObjectivePos = OfflineBots_PickMacroObjective( bot, bot.GetOrigin() )
+					nextMacroPickTime = now + RandomFloat( 8.0, 12.0 )
+					recentNodes = []
+				}
+				else
+				{
+					// First 1s stuck: probe 5 open directions and hop out
+					local probeOrigin = myOrigin + Vector( 0.0, 0.0, 44.0 )
+					local bestOpenDir = OfflineBots_Rotate2D( desiredDir, 135.0 )
+					local bestOpenFrac = -1.0
+					local testAngles = [ 90.0, -90.0, 135.0, -135.0, 180.0 ]
+					foreach ( ang in testAngles )
+					{
+						local d = OfflineBots_Rotate2D( desiredDir, ang )
+						local frac = TraceLineSimple( probeOrigin, probeOrigin + d * 180.0, bot )
+						if ( frac > bestOpenFrac )
+						{
+							bestOpenFrac = frac
+							bestOpenDir = d
+						}
+					}
+
+					waypointPos = myOrigin + bestOpenDir * 320.0
+					waypointExpireTime = now + 2.0
+					avoidSteerDeg = 0.0
+					avoidUntil = 0.0
+
+					if ( !isTitan && onGround && now - lastJumpTime > 0.5 )
+					{
+						bot.SetVelocity( Vector( bestOpenDir.x * OB_PILOT_RUN_SPEED, bestOpenDir.y * OB_PILOT_RUN_SPEED, OB_PILOT_JUMP_Z ) )
+						lastJumpTime = now
 					}
 				}
-
-				waypointPos = myOrigin + bestOpenDir * 320.0
-				waypointExpireTime = now + 2.0
-				avoidSteerDeg = 0.0
-				avoidUntil = 0.0
-
-				if ( !isTitan && onGround && now - lastJumpTime > 0.5 )
-				{
-					local v = bot.GetVelocity()
-					bot.SetVelocity( Vector( bestOpenDir.x * OB_PILOT_RUN_SPEED, bestOpenDir.y * OB_PILOT_RUN_SPEED, OB_PILOT_JUMP_Z ) )
-					lastJumpTime = now
-				}
+			}
+			else
+			{
+				stuckCycles = 0
 			}
 		}
 
@@ -1674,11 +1756,11 @@ function OfflineBots_PilotThink( bot )
 		{
 			lastTargetEnt = null
 
-			// Update macro map objective (Evac Ship / Hardpoints / Distant Enemies / Cross-Map Node)
+			// Periodically regenerate NextBot macro route (every 8-12s for both Pilots & Titans!)
 			if ( macroObjectivePos == null || now >= nextMacroPickTime || Distance( myOrigin, macroObjectivePos ) < 320.0 )
 			{
 				macroObjectivePos = OfflineBots_PickMacroObjective( bot, myOrigin )
-				nextMacroPickTime = now + RandomFloat( 14.0, 22.0 )
+				nextMacroPickTime = now + RandomFloat( 8.0, 12.0 )
 			}
 
 			local macroGoal = titanGoalPos
