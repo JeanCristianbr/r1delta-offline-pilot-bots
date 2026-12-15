@@ -1149,6 +1149,9 @@ function OfflineBots_PilotThink( bot )
 	bot.EndSignal( "OnDestroy" )
 	bot.EndSignal( "Disconnected" )
 
+	// Ensure bot holds a visible weapon right away (including inside the intro dropship!)
+	OfflineBots_EnsurePrimaryWeapon( bot )
+
 	// Wait if bot is riding the intro dropship (do NOT interfere with cinematic intro!)
 	while ( IsValid( bot ) && IsAlive( bot ) && ( GetGameState() < eGameState.Playing || OfflineBots_IsInCinematicIntro( bot ) ) )
 	{
@@ -1263,29 +1266,47 @@ function OfflineBots_PilotThink( bot )
 		local onGround = bot.IsOnGround()
 
 		// -----------------------------------------------------------------
-		// A. Doomed Titan Ejection! (instant=true avoids invulnerable stuck Titan!)
+		// A. Doomed Titan Ejection! (safe when rodeoed, pauses AI during eject)
 		// -----------------------------------------------------------------
 		if ( isTitan )
 		{
+			local soul = null
+			try { soul = bot.GetTitanSoul() } catch ( eS ) { soul = null }
+
+			if ( IsValid( soul ) && soul.IsEjecting() )
+			{
+				// Never overwrite velocity while native eject sequence is running
+				wait 0.15
+				lastFrameTime = Time()
+				continue
+			}
+
 			local isDoomed = false
 			try { isDoomed = bot.GetDoomedState() } catch ( eD ) { isDoomed = false }
 
-			if ( isDoomed )
+			if ( isDoomed && IsValid( soul ) )
 			{
-				if ( doomedEjectTime <= 0.0 )
-					doomedEjectTime = now + RandomFloat( 0.65, 1.40 )
-				else if ( now >= doomedEjectTime )
+				local hasRodeo = false
+				try { hasRodeo = IsValid( GetPlayerRodeoing( bot ) ) } catch ( eR ) { hasRodeo = false }
+
+				// Avoid calling instant TitanEjectPlayer while a Pilot is actively rodeoing
+				// (stock _titan_shared.nut:1220 crashes on null titan when instant=true + rodeo)
+				if ( !hasRodeo )
 				{
-					doomedEjectTime = now + 8.0
-					try
+					if ( doomedEjectTime <= 0.0 )
+						doomedEjectTime = now + RandomFloat( 0.65, 1.40 )
+					else if ( now >= doomedEjectTime )
 					{
-						local soul = bot.GetTitanSoul()
-						if ( IsValid( soul ) && !soul.IsEjecting() && !bot.ContextAction_IsActive() )
-							thread TitanEjectPlayer( bot, true )
-					}
-					catch ( eEj )
-					{
-						try { bot.ClearInvulnerable() } catch ( eInv ) {}
+						doomedEjectTime = now + 8.0
+						try
+						{
+							if ( !soul.IsEjecting() && !bot.ContextAction_IsActive() )
+								thread TitanEjectPlayer( bot, true )
+						}
+						catch ( eEj )
+						{
+							try { bot.ClearInvulnerable() } catch ( eInv ) {}
+						}
 					}
 				}
 			}
