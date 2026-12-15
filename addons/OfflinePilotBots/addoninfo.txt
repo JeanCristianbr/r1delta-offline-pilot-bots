@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+    addonSteamAppID        228200
+    addontitle             "Offline Pilot Bots (6v6)"
+    addonversion           3.2
+    addonauthor            "Jean Cristian"
+    addonDescription       "Adiciona automaticamente 11 bots (AI_Pilot_01 a AI_Pilot_11) com spawn espalhado como Piloto, movimentacao fluida 60Hz, parkour/pulo duplo, navegacao AI Nodegraph, mira humana balanceada e chamada de Tita em partidas privadas/offline (R1Delta v5.1.2)."
+}

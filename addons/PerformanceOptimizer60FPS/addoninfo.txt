@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+    addonSteamAppID        228200
+    addontitle             "Performance Optimizer (60 FPS / CPU & GPU Saver)"
+    addonversion           1.0
+    addonauthor            "Jean Cristian"
+    addonDescription       "Otimiza CPU e GPU para estabilizar 60 FPS (ideal para Intel UHD 620 e partidas offline 6v6), com limpeza periodica de entidades soltas no servidor e perfil grafico leve sem quebrar o visual (R1Delta v5.1.2)."
+}
